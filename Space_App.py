@@ -493,181 +493,107 @@ for i, pred in enumerate(predictions_manual):
 
     #APP_TRIAL
 # Space_App.py
-# -*- coding: utf-8 -*-
-
-import streamlit as st
-import pandas as pd
-import numpy as np
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.preprocessing import StandardScaler
-
-st.set_page_config(page_title="Space Habitat Dashboard", layout="wide")
-
-st.title("🚀 Space Habitat & Astronaut Health Dashboard")
-
-# -----------------------------
-# 1. Upload CSVs
-# -----------------------------
-st.sidebar.header("Upload Your CSV Files")
-
 air_file = st.sidebar.file_uploader("Air Quality / Environment CSV", type=["csv"])
 astro_file = st.sidebar.file_uploader("Astronaut Health CSV", type=["csv"])
 state_file = st.sidebar.file_uploader("Astronaut State Data CSV", type=["csv"])
 
-if air_file:
-    air_df = pd.read_csv(air_file)
-    st.write("Air Quality Data Preview", air_df.head())
-else:
-    st.warning("Please upload the environment CSV.")
+# Environment
+env_features = ['co2','temperature','humidity','o2','radiation','power_usage','battery_level']
+X_env = air_df[env_features]
+y_env = air_df['environment_status']
 
-if astro_file:
-    astro_df = pd.read_csv(astro_file)
-    st.write("Astronaut Health Data Preview", astro_df.head())
-else:
-    st.warning("Please upload the astronaut CSV.")
+# Astronaut health
+astro_features = ["stress_level", "sleep_quality", "anomaly_score"]
+X_astro = state_df[astro_features]
+y_astro = state_df["health_level"]
 
-if state_file:
-    state_df = pd.read_csv(state_file)
-    st.write("Astronaut State Data Preview", state_df.head())
-else:
-    st.warning("Please upload the state CSV.")
+for col in env_features:
+    min_val, max_val = float(air_df[col].min()), float(air_df[col].max())
+    mean_val = float(air_df[col].mean())
+    user_env_input[col] = st.sidebar.slider(f"{col}", min_val, max_val, mean_val)
 
-# -----------------------------
-# 2. Preprocess Environment Data
-# -----------------------------
-if air_file:
-    air_df.columns = air_df.columns.str.lower().str.strip()
+    # Environment
+env_input_scaled = scaler_env.transform(pd.DataFrame([user_env_input]))
+env_status = env_model.predict(env_input_scaled)[0]
+
+# Astronaut
+astro_input_df = pd.DataFrame([user_astro_input])
+astro_status_num = astro_model.predict(astro_input_df)[0]
+astro_status = ["Healthy ✅","Warning ⚠️","Critical 🚨"][astro_status_num]
+
+st.subheader("🌌 Environment Prediction")
+st.write(f"The current environment status is: **{env_status}**")
+
+st.subheader("👨‍🚀 Astronaut Health Prediction")
+st.write(f"The astronaut's health status is: **{astro_status}**")
+
+#COLOR_THEME
+import streamlit as st
+
+st.set_page_config(
+    page_title="🚀 Space Dashboard",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
+
+# Custom black and purple theme
+st.markdown(
+    """
+    <style>
+    /* Background */
+    body, .stApp {
+        background-color: #0d0d0d;
+        color: #d1c1ff;
+    }
+
+    /* Sidebar */
+    .css-1d391kg {  /* Sidebar container */
+        background-color: #1a001a;
+        color: #d1c1ff;
+    }
+
+    /* Headers */
+    h1, h2, h3, h4, h5, h6 {
+        color: #b366ff;
+    }
+
+    /* Buttons */
+    .stButton>button {
+        background-color: #6600cc;
+        color: white;
+        border-radius: 10px;
+        border: none;
+    }
+    .stButton>button:hover {
+        background-color: #9900ff;
+        color: white;
+    }
+
+    /* Sliders */
+    .stSlider>div>div>div>div>div {
+        background-color: #6600cc;
+    }
+
+    /* Tables */
+    .stDataFrame table {
+        background-color: #1a001a;
+        color: #d1c1ff;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True
+)
+
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+sns.set_style("darkgrid")
+plt.rcParams['axes.facecolor'] = '#0d0d0d'
+plt.rcParams['figure.facecolor'] = '#0d0d0d'
+plt.rcParams['axes.edgecolor'] = '#b366ff'
+plt.rcParams['xtick.color'] = '#d1c1ff'
+plt.rcParams['ytick.color'] = '#d1c1ff'
+plt.rcParams['text.color'] = '#d1c1ff'
+plt.rcParams['axes.labelcolor'] = '#b366ff'
+      
     
-    # Add synthetic sensor columns if missing
-    n = len(air_df)
-    if 'o2' not in air_df.columns:
-        air_df['o2'] = np.random.normal(21, 0.5, n)
-    if 'radiation' not in air_df.columns:
-        air_df['radiation'] = np.random.exponential(0.05, n)
-    if 'power_usage' not in air_df.columns:
-        air_df['power_usage'] = np.random.normal(500, 50, n)
-    if 'battery_level' not in air_df.columns:
-        air_df['battery_level'] = np.random.uniform(20, 100, n)
-
-    env_features = ['co2','temperature','humidity','o2','radiation','power_usage','battery_level']
-    env_features = [c for c in env_features if c in air_df.columns]
-
-    # Environment classification function
-    def classify_environment(row):
-        if row["radiation"] > 0.5 or row["o2"] < 18 or row["battery_level"] < 20:
-            return "Critical"
-        elif row["co2"] > 1200 or row["temperature"] > 28:
-            return "Warning"
-        else:
-            return "Safe"
-
-    air_df["environment_status"] = air_df.apply(classify_environment, axis=1)
-
-    # Train environment model
-    X_env = air_df[env_features]
-    y_env = air_df["environment_status"]
-
-    scaler_env = StandardScaler()
-    X_env_scaled = scaler_env.fit_transform(X_env)
-
-    env_model = RandomForestClassifier(n_estimators=200, random_state=42)
-    env_model.fit(X_env_scaled, y_env)
-
-# -----------------------------
-# 3. Preprocess Astronaut Data
-# -----------------------------
-if state_file:
-    state_df.columns = state_df.columns.str.lower().str.strip()
-    # Drop unnecessary columns (adapt if needed)
-    drop_cols = ['overall_experience','happiness','mood_score','adaptability',
-                 'suspect_behavior','workload perception','food','sociability',
-                 'communication_with_earth_mins','pet_the_robot_cat','time_perception']
-    state_df = state_df.drop(columns=[c for c in drop_cols if c in state_df.columns], errors='ignore')
-
-    # Replace NaNs with mean
-    state_df = state_df.fillna(state_df.mean(numeric_only=True))
-
-    # Generate anomaly_score if missing
-    if 'anomaly_score' not in state_df.columns:
-        state_df['anomaly_score'] = np.random.uniform(-0.1, 0, len(state_df))
-
-    if 'anomaly_prediction' not in state_df.columns:
-        state_df['anomaly_prediction'] = np.random.choice([1, -1], size=len(state_df))
-
-    # Health level classification
-    def astronaut_level(row):
-        if row["anomaly_prediction"] == -1 and row.get("stress_level",0) > 18:
-            return 2  # Critical
-        elif row["anomaly_prediction"] == -1:
-            return 1  # Warning
-        else:
-            return 0  # Healthy
-
-    state_df["health_level"] = state_df.apply(astronaut_level, axis=1)
-
-    astro_features = ["stress_level", "sleep_quality", "anomaly_score"]
-    astro_features = [c for c in astro_features if c in state_df.columns]
-
-    X_astro = state_df[astro_features]
-    y_astro = state_df["health_level"]
-
-    astro_model = RandomForestClassifier(n_estimators=200, random_state=42)
-    astro_model.fit(X_astro, y_astro)
-
-# -----------------------------
-# 4. Interactive Prediction
-# -----------------------------
-st.sidebar.header("Predict Environment / Astronaut Health")
-
-if air_file:
-    st.sidebar.subheader("Environment Variables")
-    user_env_input = {}
-    for col in env_features:
-        min_val, max_val = float(air_df[col].min()), float(air_df[col].max())
-        mean_val = float(air_df[col].mean())
-        user_env_input[col] = st.sidebar.slider(f"{col}", min_val, max_val, mean_val)
-
-    # Make prediction
-    env_input_df = pd.DataFrame([user_env_input])
-    env_input_scaled = scaler_env.transform(env_input_df)
-    env_status = env_model.predict(env_input_scaled)[0]
-
-    st.subheader("🌌 Environment Prediction")
-    st.write(f"The current environment status is: **{env_status}**")
-
-if state_file:
-    st.sidebar.subheader("Astronaut Variables")
-    user_astro_input = {}
-    for col in astro_features:
-        min_val, max_val = float(state_df[col].min()), float(state_df[col].max())
-        mean_val = float(state_df[col].mean())
-        user_astro_input[col] = st.sidebar.slider(f"{col}", min_val, max_val, mean_val)
-
-    astro_input_df = pd.DataFrame([user_astro_input])
-    astro_status_num = astro_model.predict(astro_input_df)[0]
-    astro_status = ["Healthy ✅","Warning ⚠️","Critical 🚨"][astro_status_num]
-
-    st.subheader("👨‍🚀 Astronaut Health Prediction")
-    st.write(f"The astronaut's health status is: **{astro_status}**")
-
-# -----------------------------
-# 5. Visualizations
-# -----------------------------
-st.subheader("📊 Visualizations")
-
-if state_file:
-    import matplotlib.pyplot as plt
-    import seaborn as sns
-
-    st.write("Astronaut Stress vs Sleep Quality")
-    fig, ax = plt.subplots()
-    sns.scatterplot(data=state_df, x="stress_level", y="sleep_quality", hue="health_level",
-                    palette={0:'blue',1:'orange',2:'red'}, ax=ax)
-    st.pyplot(fig)
-
-if air_file:
-    st.write("Environment CO2 vs Temperature")
-    fig, ax = plt.subplots()
-    sns.scatterplot(data=air_df, x="co2", y="temperature", hue="environment_status",
-                    palette={"Safe":"green","Warning":"orange","Critical":"red"}, ax=ax)
-    st.pyplot(fig)

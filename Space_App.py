@@ -515,218 +515,177 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 
 # -----------------------------
-# 1. Page config & theme
+# Page config + theme
 # -----------------------------
-st.set_page_config(
-    page_title="🚀 Space Habitat Dashboard",
-    layout="wide",
-    initial_sidebar_state="expanded"
-)
+st.set_page_config(page_title="🚀 Space Dashboard", layout="wide")
 
-# Custom black & purple theme
-st.markdown(
-    """
-    <style>
-    body, .stApp {background-color: #0d0d0d; color: #d1c1ff;}
-    h1, h2, h3, h4, h5, h6 {color: #b366ff;}
-    .stButton>button {background-color: #6600cc; color:white; border-radius: 10px; border:none;}
-    .stButton>button:hover {background-color: #9900ff; color:white;}
-    .stSlider>div>div>div>div>div {background-color: #6600cc;}
-    .stDataFrame table {background-color: #1a001a; color: #d1c1ff;}
-    </style>
-    """,
-    unsafe_allow_html=True
-)
+st.markdown("""
+<style>
+.stApp {background-color: #0d0d0d; color: #d1c1ff;}
+h1, h2, h3 {color: #b366ff;}
+</style>
+""", unsafe_allow_html=True)
+
+st.title("🚀 Space Habitat & Astronaut Dashboard")
 
 # -----------------------------
-# 2. Title
-# -----------------------------
-st.title("🚀 Space Habitat & Astronaut Health Dashboard")
-
-# -----------------------------
-# 3. File Uploads
+# File Uploads
 # -----------------------------
 st.sidebar.header("Upload CSV Files")
 
-air_file = ("cleaned_airdataset.csv")
-astro_file = ("Missiondata_train.csv")
-state_file = ("cleaned_statedata.csv")
+air_file = st.sidebar.file_uploader("Air Data", type=["csv"])
+state_file = st.sidebar.file_uploader("Astronaut State Data", type=["csv"])
 
-air_file = st.sidebar.file_uploader("Air Quality / Environment CSV", type=["csv"])
-astro_file = st.sidebar.file_uploader("Astronaut Health CSV", type=["csv"])
-state_df = pd.read_csv(state_file, encoding='latin1')
+# -----------------------------
+# Safe CSV Loader
+# -----------------------------
+def load_csv(file):
+    try:
+        return pd.read_csv(file)
+    except:
+        return pd.read_csv(file, encoding="latin1")
 
-if air_file is not None:
-    air_df = pd.read_csv(air_file, encoding='latin1')
+# -----------------------------
+# LOAD DATA
+# -----------------------------
+air_df = None
+state_df = None
+
+if air_file:
+    air_df = load_csv(air_file)
     air_df.columns = air_df.columns.str.strip().str.lower()
-
-    st.write("Columns:", air_df.columns)
-    st.write("Rows :", air_df.rows)
-    st.write("Preview of data:")
-    st.dataframe(air_df.head())   
-
-else:
-    st.warning("Please upload a file")
-
-if astro_file:
-    astro_df = pd.read_csv(astro_file)
-    st.write("Astronaut Health Data Preview", astro_df.head())
-else:
-    st.warning("Please upload the astronaut CSV.")
-
-
+    st.subheader("🌫 Air Data")
+    st.dataframe(air_df.head())
 
 if state_file:
-    state_df = pd.read_csv(state_file, encoding='latin1')
-    st.write("Astronaut State Data Preview", state_df.head())
-else:
-    st.warning("Please upload the state CSV.")
+    state_df = load_csv(state_file)
+    state_df.columns = state_df.columns.str.strip().str.lower().str.replace(" ", "_")
+    st.subheader("👨‍🚀 Astronaut Data")
+    st.dataframe(state_df.head())
 
 # -----------------------------
-# 4. Environment Data Preprocessing
+# ENVIRONMENT MODEL
 # -----------------------------
-if air_file:
-    air_df.columns = air_df.columns.str.lower().str.strip()
+if air_df is not None:
+
+    # Ensure required columns
+    for col in ["co2", "temperature", "humidity"]:
+        if col not in air_df.columns:
+            air_df[col] = np.random.normal(0, 1, len(air_df))
+
+    # Add synthetic features if missing
     n = len(air_df)
+    if "o2" not in air_df.columns:
+        air_df["o2"] = np.random.normal(21, 0.5, n)
+    if "radiation" not in air_df.columns:
+        air_df["radiation"] = np.random.exponential(0.05, n)
+    if "battery_level" not in air_df.columns:
+        air_df["battery_level"] = np.random.uniform(20, 100, n)
 
-    # Add synthetic sensor columns if missing
-    if 'o2' not in air_df.columns:
-        air_df['o2'] = np.random.normal(21, 0.5, n)
-    if 'radiation' not in air_df.columns:
-        air_df['radiation'] = np.random.exponential(0.05, n)
-    if 'power_usage' not in air_df.columns:
-        air_df['power_usage'] = np.random.normal(500, 50, n)
-    if 'battery_level' not in air_df.columns:
-        air_df['battery_level'] = np.random.uniform(20, 100, n)
-
-    env_features = ['co2','temperature','humidity','o2','radiation','power_usage','battery_level']
-    env_features = [c for c in env_features if c in air_df.columns]
-
-    # Environment classification
     def classify_environment(row):
-        if row["radiation"] > 0.5 or row["o2"] < 18 or row["battery_level"] < 20:
+        co2 = row.get("co2", 0)
+        temp = row.get("temperature", 0)
+        o2 = row.get("o2", 21)
+        rad = row.get("radiation", 0)
+        batt = row.get("battery_level", 100)
+
+        if rad > 0.5 or o2 < 18 or batt < 20:
             return "Critical"
-        elif row["co2"] > 1200 or row["temperature"] > 28:
+        elif co2 > 1200 or temp > 28:
             return "Warning"
         else:
             return "Safe"
 
     air_df["environment_status"] = air_df.apply(classify_environment, axis=1)
 
-    # Train model
-    X_env = air_df[env_features]
-    y_env = air_df["environment_status"]
+    features = ["co2","temperature","humidity","o2","radiation","battery_level"]
+    features = [c for c in features if c in air_df.columns]
 
-    scaler_env = StandardScaler()
-    X_env_scaled = scaler_env.fit_transform(X_env)
+    X = air_df[features]
+    y = air_df["environment_status"]
 
-    env_model = RandomForestClassifier(n_estimators=200, random_state=42)
-    env_model.fit(X_env_scaled, y_env)
+    scaler = StandardScaler()
+    X_scaled = scaler.fit_transform(X)
+
+    model_env = RandomForestClassifier(n_estimators=100)
+    model_env.fit(X_scaled, y)
 
 # -----------------------------
-# 5. Astronaut State Preprocessing
+# ASTRONAUT MODEL
 # -----------------------------
-if state_file:
-    state_df.columns = state_df.columns.str.lower().str.strip()
+if state_df is not None:
 
-    # Drop unnecessary columns (adjust as needed)
-    drop_cols = ['overall_experience','happiness','mood_score','adaptability',
-                 'suspect_behavior','workload perception','food','sociability',
-                 'communication_with_earth_mins','pet_the_robot_cat','time_perception']
-    state_df = state_df.drop(columns=[c for c in drop_cols if c in state_df.columns], errors='ignore')
+    # Ensure columns exist
+    for col in ["stress_level", "sleep_quality"]:
+        if col not in state_df.columns:
+            state_df[col] = np.random.uniform(1, 10, len(state_df))
 
-    state_df = state_df.fillna(state_df.mean(numeric_only=True))
+    if "anomaly_score" not in state_df.columns:
+        state_df["anomaly_score"] = np.random.uniform(-0.1, 0, len(state_df))
 
-    # Generate anomaly columns if missing
-    if 'anomaly_score' not in state_df.columns:
-        state_df['anomaly_score'] = np.random.uniform(-0.1, 0, len(state_df))
-    if 'anomaly_prediction' not in state_df.columns:
-        state_df['anomaly_prediction'] = np.random.choice([1, -1], size=len(state_df))
+    if "anomaly_prediction" not in state_df.columns:
+        state_df["anomaly_prediction"] = np.random.choice([1, -1], len(state_df))
 
-    # Health level classification
     def astronaut_level(row):
-        if row["anomaly_prediction"] == -1 and row.get("stress_level",0) > 18:
-            return 2  # Critical
+        if row["anomaly_prediction"] == -1 and row["stress_level"] > 18:
+            return 2
         elif row["anomaly_prediction"] == -1:
-            return 1  # Warning
+            return 1
         else:
-            return 0  # Healthy
+            return 0
 
     state_df["health_level"] = state_df.apply(astronaut_level, axis=1)
 
-    astro_features = ["stress_level", "sleep_quality", "anomaly_score"]
-    astro_features = [c for c in astro_features if c in state_df.columns]
+    X = state_df[["stress_level","sleep_quality","anomaly_score"]]
+    y = state_df["health_level"]
 
-    X_astro = state_df[astro_features]
-    y_astro = state_df["health_level"]
-
-    astro_model = RandomForestClassifier(n_estimators=200, random_state=42)
-    astro_model.fit(X_astro, y_astro)
+    model_astro = RandomForestClassifier(n_estimators=100)
+    model_astro.fit(X, y)
 
 # -----------------------------
-# 6. Interactive Prediction
+# PREDICTIONS
 # -----------------------------
-st.sidebar.header("Predict Environment / Astronaut Health")
+st.sidebar.header("🔮 Predictions")
 
-if air_file:
-    st.sidebar.subheader("Environment Variables")
-    user_env_input = {}
-    for col in env_features:
-        min_val, max_val = float(air_df[col].min()), float(air_df[col].max())
-        mean_val = float(air_df[col].mean())
-        user_env_input[col] = st.sidebar.slider(f"{col}", min_val, max_val, mean_val)
+if air_df is not None:
+    st.sidebar.subheader("Environment")
 
-    env_input_df = pd.DataFrame([user_env_input])
-    env_input_scaled = scaler_env.transform(env_input_df)
-    env_status = env_model.predict(env_input_scaled)[0]
+    user_input = {}
+    for col in features:
+        user_input[col] = st.sidebar.slider(col, float(air_df[col].min()), float(air_df[col].max()), float(air_df[col].mean()))
 
-    st.subheader("🌌 Environment Prediction")
-    st.write(f"The current environment status is: **{env_status}**")
+    input_df = pd.DataFrame([user_input])
+    pred = model_env.predict(scaler.transform(input_df))[0]
 
-if state_file:
-    st.sidebar.subheader("Astronaut Variables")
-    user_astro_input = {}
-    for col in astro_features:
-        min_val, max_val = float(state_df[col].min()), float(state_df[col].max())
-        mean_val = float(state_df[col].mean())
-        user_astro_input[col] = st.sidebar.slider(f"{col}", min_val, max_val, mean_val)
+    st.subheader("🌌 Environment Status")
+    st.success(pred)
 
-    astro_input_df = pd.DataFrame([user_astro_input])
-    astro_status_num = astro_model.predict(astro_input_df)[0]
-    astro_status = ["Healthy ✅","Warning ⚠️","Critical 🚨"][astro_status_num]
+if state_df is not None:
+    st.sidebar.subheader("Astronaut")
 
-    st.subheader("👨‍🚀 Astronaut Health Prediction")
-    st.write(f"The astronaut's health status is: **{astro_status}**")
+    user_input = {}
+    for col in ["stress_level","sleep_quality","anomaly_score"]:
+        user_input[col] = st.sidebar.slider(col, float(state_df[col].min()), float(state_df[col].max()), float(state_df[col].mean()))
+
+    input_df = pd.DataFrame([user_input])
+    pred = model_astro.predict(input_df)[0]
+
+    status = ["Healthy ✅","Warning ⚠️","Critical 🚨"][pred]
+
+    st.subheader("👨‍🚀 Astronaut Status")
+    st.success(status)
 
 # -----------------------------
-# 7. Visualizations
+# VISUALS
 # -----------------------------
 st.subheader("📊 Visualizations")
 
-if state_file:
-    st.write("Astronaut Stress vs Sleep Quality")
+if state_df is not None:
     fig, ax = plt.subplots()
-    sns.scatterplot(data=state_df, x="stress_level", y="sleep_quality", hue="health_level",
-                    palette={0:'blue',1:'orange',2:'red'}, ax=ax)
+    sns.scatterplot(data=state_df, x="stress_level", y="sleep_quality", hue="health_level", ax=ax)
     st.pyplot(fig)
 
-if air_file:
-    st.write("Environment CO2 vs Temperature")
+if air_df is not None:
     fig, ax = plt.subplots()
-    sns.scatterplot(data=air_df, x="co2", y="temperature", hue="environment_status",
-                    palette={"Safe":"green","Warning":"orange","Critical":"red"}, ax=ax)
+    sns.scatterplot(data=air_df, x="co2", y="temperature", hue="environment_status", ax=ax)
     st.pyplot(fig)
-
-if "stress_level" in state_df.columns and "sleep_quality" in state_df.columns:
-    fig, ax = plt.subplots()
-    sns.scatterplot(
-        data=state_df,
-        x="stress_level",
-        y="sleep_quality",
-        hue="health_level",
-        palette={0:'blue',1:'orange',2:'red'},
-        ax=ax
-    )
-    st.pyplot(fig)
-else:
-    st.warning("Required columns not found for plotting.")
